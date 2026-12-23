@@ -1,6 +1,6 @@
 import { StatusBar } from "expo-status-bar";
 import { Pause, Play, RotateCcw } from "lucide-react-native";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -15,42 +15,141 @@ import {
 } from "react-native-gesture-handler";
 import Animated, {
   clamp,
+  interpolateColor,
   useAnimatedStyle,
   useDerivedValue,
+  useFrameCallback,
   useSharedValue,
   withDecay,
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { scheduleOnRN } from "react-native-worklets";
+import {
+  BG,
+  GRAVITY,
+  ORB_DELAYS,
+  ORB_SIZE,
+  PLAYER_BOTTOM,
+  PLAYER_SIZE,
+  SIDE_PADDING,
+} from "../constants/constants";
 import Obs from "./obs";
 
-const BALL_DIMENSION = 60;
-const BALL_BOTTOM = 84;
-const SIDE_PADDING = 24;
+const PLAYER_R = PLAYER_SIZE / 2;
+const ORB_R = ORB_SIZE / 2;
 
-const array = [1, 2, 3];
+// Initial orbs array create karne ka function
+const createOrbs = (width) => {
+  return ORB_DELAYS.map((delay) => ({
+    x: Math.random() * (width - ORB_SIZE),
+    y: -ORB_SIZE,
+    vy: 0,
+    wait: delay / 1000,
+  }));
+};
+
+const checkCollision = (x1, y1, r1, x2, y2, r2) => {
+  "worklet";
+
+  const dx = x1 - x2;
+  const dy = y1 - y2;
+
+  const distance = Math.sqrt(dx * dx + dy * dy);
+
+  return distance <= r1 + r2;
+};
 
 const Game = () => {
   const { width } = useWindowDimensions();
-  const maxOffset = width / 2 - BALL_DIMENSION / 2 - SIDE_PADDING;
+  const maxOffset = width / 2 - PLAYER_R / 2 - SIDE_PADDING;
   const offset = useSharedValue(0);
   const containerHeight = useSharedValue(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [score, setScore] = useState(0);
-  const [resetKey, setResetKey] = useState(0);
-
-  const restartGame = () => {
-    setIsPlaying(false);
-    setScore(0);
-    offset.value = 0;
-    setResetKey((prev) => prev + 1);
-  };
-
-  const increaseScore = useCallback(() => setScore((prev) => prev + 1), []);
+  const orbs = useSharedValue(createOrbs(width));
+  const isBlue = useSharedValue(1);
 
   const playerX = useDerivedValue(() => width / 2 + offset.value);
   const playerY = useDerivedValue(
-    () => containerHeight.value - BALL_BOTTOM - BALL_DIMENSION / 2,
+    () => containerHeight.value - PLAYER_BOTTOM - PLAYER_R,
   );
+
+  const addScore = useCallback((n) => {
+    setScore((prev) => prev + n);
+  }, []);
+
+  const gameLoop = useFrameCallback((frame) => {
+    const dt = Math.min((frame.timeSincePreviousFrame ?? 0) / 1000, 0.032);
+
+    const px = playerX.value;
+    const py = playerY.value;
+
+    let hits = 0;
+
+    // Current array ki copy
+    const updatedOrbs = orbs.value.map((orb) => ({
+      ...orb,
+    }));
+
+    // Saare orbs update karna
+    for (let i = 0; i < updatedOrbs.length; i++) {
+      const orb = updatedOrbs[i];
+
+      // Delay complete hone tak wait
+      if (orb.wait > 0) {
+        orb.wait = Math.max(0, orb.wait - dt);
+        continue;
+      }
+
+      // Gravity aur movement
+      orb.vy += GRAVITY * dt;
+      orb.y += orb.vy * dt;
+
+      // Orb center
+      const orbX = orb.x + ORB_R;
+      const orbY = orb.y + ORB_R;
+
+      // Collision check
+      const hit = checkCollision(px, py, PLAYER_R, orbX, orbY, ORB_R);
+
+      // Collision ya screen se bahar
+      if (hit || orb.y > containerHeight.value) {
+        orb.x = Math.random() * (width - ORB_SIZE);
+        orb.y = -ORB_SIZE;
+        orb.vy = 0;
+
+        if (hit) {
+          hits++;
+        }
+      }
+    }
+
+    // Updated array ko shared value mein assign karo
+    orbs.value = updatedOrbs;
+
+    // React score update
+    if (hits > 0) {
+      scheduleOnRN(addScore, hits);
+    }
+  }, false);
+
+  // Start / Pause
+  useEffect(() => {
+    gameLoop.setActive(isPlaying);
+  }, [isPlaying, gameLoop]);
+
+  // Restart
+  const restartGame = () => {
+    setIsPlaying(false);
+    setScore(0);
+
+    offset.value = 0;
+    orbs.value = createOrbs(width);
+  };
+
+  const tap = Gesture.Tap().onEnd(() => {
+    isBlue.value = isBlue.value === 1 ? 0 : 1;
+  });
 
   const pan = Gesture.Pan()
     .onChange((event) => {
@@ -60,27 +159,35 @@ const Game = () => {
       offset.value = withDecay({
         velocity: event.velocityX,
         rubberBandEffect: false,
-        clamp: [
-          -(width / 2) + BALL_DIMENSION / 2 + 24,
-          width / 2 - BALL_DIMENSION / 2 - 24,
-        ],
+        clamp: [-maxOffset, maxOffset],
       });
     });
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: offset.value }],
-  }));
+  const playerGesture = Gesture.Race(pan, tap);
+
+  const animatedStyle = useAnimatedStyle(() => {
+    const shadowColor = interpolateColor(
+      isBlue.value,
+      [0, 1],
+      ["rgba(255, 84, 104, 0.25)", "rgba(76, 155, 255, 0.25)"],
+    );
+
+    return {
+      backgroundColor: interpolateColor(
+        isBlue.value,
+        [0, 1],
+        ["#ff5468", "#4c9bff"],
+      ),
+      boxShadow: `0px 0px 4px 5px ${shadowColor}`,
+      transform: [{ translateX: offset.value }],
+    };
+  });
 
   return (
-    <SafeAreaView style={{ flex: 1 }}>
+    <SafeAreaView style={styles.safe}>
       <StatusBar style="light" />
       <GestureHandlerRootView style={styles.container}>
-        <View
-          style={styles.container}
-          onLayout={(e) => {
-            containerHeight.value = e.nativeEvent.layout.height;
-          }}
-        >
+        <View style={styles.container}>
           <View style={styles.row}>
             <Text style={styles.heading}> Score: {score}</Text>
             <Pressable onPress={restartGame} style={styles.btn} hitSlop={16}>
@@ -98,23 +205,22 @@ const Game = () => {
               )}
             </Pressable>
           </View>
-          {array.map((curr) => {
-            return (
-              <Obs
-                key={`${curr}-${resetKey}`}
-                delay={curr * 1000}
-                R={BALL_DIMENSION / 2}
-                X={playerX}
-                Y={playerY}
-                isPlaying={isPlaying}
-                onScore={increaseScore}
-              />
-            );
-          })}
-          <View style={styles.path} />
-          <GestureDetector gesture={pan}>
-            <Animated.View style={[styles.ball, animatedStyle]} />
-          </GestureDetector>
+          <View
+            style={styles.field}
+            onLayout={(e) => {
+              containerHeight.value = e.nativeEvent.layout.height;
+            }}
+          >
+            {ORB_DELAYS.map((_, index) => (
+              <Obs key={index} orbs={orbs} index={index} />
+            ))}
+
+            <View style={styles.path} />
+
+            <GestureDetector gesture={playerGesture}>
+              <Animated.View style={[styles.ball, animatedStyle]} />
+            </GestureDetector>
+          </View>
         </View>
       </GestureHandlerRootView>
     </SafeAreaView>
@@ -124,12 +230,17 @@ const Game = () => {
 export default Game;
 
 const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    backgroundColor: BG,
+  },
   container: {
     flex: 1,
-    backgroundColor: "#141A33",
+    backgroundColor: BG,
   },
   row: {
     marginTop: 12,
+    marginBottom: 12,
     flexDirection: "row",
     gap: 24,
     justifyContent: "center",
@@ -149,13 +260,17 @@ const styles = StyleSheet.create({
     padding: 8,
     borderRadius: 1000,
   },
+  field: {
+    flex: 1,
+    overflow: "hidden",
+  },
   path: {
     height: 4,
     width: "70%",
     position: "absolute",
     bottom: 0,
     alignSelf: "center",
-    marginBottom: BALL_BOTTOM - 2 + BALL_DIMENSION / 2,
+    marginBottom: PLAYER_BOTTOM - 2 + PLAYER_R,
     backgroundColor: "rgba(105, 105, 105, 0.49)",
     borderRadius: 10,
   },
@@ -163,12 +278,10 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: "50%",
     bottom: 0,
-    marginLeft: -BALL_DIMENSION / 2,
-    marginBottom: 84,
-    width: BALL_DIMENSION,
-    height: BALL_DIMENSION,
-    borderRadius: BALL_DIMENSION / 2,
-    backgroundColor: "#ff5468",
-    boxShadow: "0px 0px 4px 5px rgba(255, 84, 104, 0.25)",
+    marginLeft: -PLAYER_R,
+    marginBottom: PLAYER_BOTTOM,
+    width: PLAYER_SIZE,
+    height: PLAYER_SIZE,
+    borderRadius: PLAYER_R,
   },
 });
