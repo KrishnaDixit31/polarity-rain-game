@@ -1,5 +1,5 @@
 import { StatusBar } from "expo-status-bar";
-import { Pause, Play, RotateCcw } from "lucide-react-native";
+import { Heart, Pause, Play } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import {
   Pressable,
@@ -24,7 +24,10 @@ import Animated, {
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
+import DottedBackground from "../components/DottedBackground";
+import GameOverScreen from "../components/gameOverScreen";
 import Obs from "../components/obs";
+import PauseScreen from "../components/PauseScreen";
 import {
   BG,
   GRAVITY,
@@ -71,6 +74,7 @@ const Game = () => {
   const isBlue = useSharedValue(1);
   const [currState, SetCurrState] = useState(1);
   const [gameOver, setGameOver] = useState(false);
+  const [lives, setLives] = useState(3);
 
   const playerX = useDerivedValue(() => width / 2 + offset.value);
   const playerY = useDerivedValue(
@@ -79,6 +83,20 @@ const Game = () => {
 
   const addScore = useCallback((n) => {
     setScore((prev) => prev + n);
+  }, []);
+
+  const updateLives = useCallback(() => {
+    setLives((prev) => {
+      const nextLives = prev - 1;
+
+      if (nextLives <= 0) {
+        setGameOver(true);
+        setIsPlaying(false);
+        return 0;
+      }
+
+      return nextLives;
+    });
   }, []);
 
   const gameLoop = useFrameCallback((frame) => {
@@ -119,8 +137,7 @@ const Game = () => {
       if (hit || orb.y > containerHeight.value) {
         if (hit) {
           if (isBlue.value === orb.type) {
-            scheduleOnRN(setGameOver, true);
-            scheduleOnRN(setIsPlaying, false);
+            scheduleOnRN(updateLives);
           } else {
             hits++;
           }
@@ -148,12 +165,15 @@ const Game = () => {
 
   // Restart
   const restartGame = () => {
-    setIsPlaying(false);
     setGameOver(false);
     setScore(0);
+    setLives(3);
 
     offset.value = 0;
+
     orbs.value = createOrbs(width);
+
+    setIsPlaying(true);
   };
 
   const toggleGameState = () => {
@@ -208,20 +228,31 @@ const Game = () => {
       <StatusBar style="light" />
       <GestureHandlerRootView style={styles.container}>
         <View style={styles.container}>
+          <DottedBackground />
           <View style={styles.row}>
-            <Text style={styles.heading}> Score: {score}</Text>
-            <Pressable onPress={restartGame} style={styles.btn} hitSlop={16}>
-              <RotateCcw size={28} color={"#fff"} />
-            </Pressable>
+            <View style={styles.scoreContainer}>
+              <Text style={styles.heading}>Score</Text>
+              <Text style={styles.scoreCount}>{score}</Text>
+            </View>
+            <View style={styles.livesContainer}>
+              {Array.from({ length: 3 }).map((_, index) => (
+                <Heart
+                  key={index}
+                  size={24}
+                  color={index < lives ? "#ff5468" : "#555"}
+                  fill={index < lives ? "#ff5468" : "transparent"}
+                />
+              ))}
+            </View>
             <Pressable
               onPress={toggleGameState}
               style={styles.btn}
               hitSlop={16}
             >
-              {isPlaying ? (
-                <Pause size={24} color={"#fff"} />
+              {isPlaying === true ? (
+                <Pause size={24} color="#f4f6ff" />
               ) : (
-                <Play size={24} color={"#fff"} />
+                <Play size={24} color="#f4f6ff" />
               )}
             </Pressable>
           </View>
@@ -242,17 +273,25 @@ const Game = () => {
                 <Text style={styles.text}>{currState === 1 ? "-" : "+"}</Text>
               </Animated.View>
             </GestureDetector>
-            {gameOver && (
-              <View style={styles.gameOver}>
-                <Text style={styles.gameOverText}>GAME OVER</Text>
-                <Text style={styles.scoreText}>Final Score: {score}</Text>
-
-                <Pressable onPress={restartGame} style={styles.playBtn}>
-                  <Text style={styles.btnText}>Play Again</Text>
-                </Pressable>
-              </View>
-            )}
           </View>
+          {gameOver && (
+            <GameOverScreen
+              score={score}
+              lives={lives}
+              onPlayAgain={restartGame}
+              onHome={() => {
+                // Home navigation baad mein connect karenge.
+              }}
+            />
+          )}
+          {isPlaying === false && !gameOver && (
+            <PauseScreen
+              score={score}
+              lives={lives}
+              onResume={() => setIsPlaying(true)}
+              onRestart={restartGame}
+            />
+          )}
         </View>
       </GestureHandlerRootView>
     </SafeAreaView>
@@ -275,20 +314,35 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     flexDirection: "row",
     gap: 24,
-    justifyContent: "center",
+    justifyContent: "space-between",
     alignItems: "center",
     paddingHorizontal: 12,
   },
+  scoreContainer: {
+    alignItems: "center",
+  },
   heading: {
-    flexGrow: 1,
-    fontSize: 24,
+    fontSize: 18,
     fontWeight: "600",
-    color: "#fff",
+    color: "#A3ADCC",
+    textTransform: "uppercase",
+  },
+  scoreCount: {
+    fontSize: 44,
+    fontWeight: "700",
+    color: "#f4f6ff",
+  },
+  livesContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 8,
   },
   btn: {
-    backgroundColor: "rgba(73, 90, 111, 0.32)",
+    alignSelf: "flex-start",
+    backgroundColor: "#141A33",
     borderWidth: 1,
-    borderColor: "rgba(105, 105, 105, 0.49)",
+    borderColor: "#2A3358",
     padding: 8,
     borderRadius: 1000,
   },
@@ -325,41 +379,5 @@ const styles = StyleSheet.create({
     fontSize: 38,
     marginTop: -4,
     color: "#000",
-  },
-  gameOver: {
-    ...StyleSheet.absoluteFillObject,
-    height: "100%",
-    backgroundColor: "rgba(12, 16, 32, 0.88)",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 20,
-    paddingVertical: 24,
-    zIndex: 10,
-  },
-  gameOverText: {
-    color: "#ff5468",
-    fontSize: 34,
-    fontWeight: "900",
-    letterSpacing: 3,
-  },
-  scoreText: {
-    color: "#cbd5e1",
-    fontSize: 18,
-    fontWeight: "600",
-    letterSpacing: 0.5,
-  },
-  playBtn: {
-    backgroundColor: "#4c9bff",
-    paddingHorizontal: 32,
-    paddingVertical: 14,
-    borderRadius: 14,
-    marginTop: 8,
-    elevation: 6,
-  },
-  btnText: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "700",
-    letterSpacing: 0.5,
   },
 });
