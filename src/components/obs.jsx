@@ -28,7 +28,9 @@ const Obs = ({ orbs, index }) => {
 
   return (
     <Animated.View style={[styles.ball, ballStyle]}>
-      <Animated.Text style={[styles.sign, minusStyle]}>-</Animated.Text>
+      <Animated.Text style={[styles.sign, minusStyle]}>
+        {"\u2212"}
+      </Animated.Text>
       <Animated.Text style={[styles.sign, plusStyle]}>+</Animated.Text>
     </Animated.View>
   );

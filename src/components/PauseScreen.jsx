@@ -1,7 +1,7 @@
 import { Play, RotateCcw } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-const PauseScreen = ({ score, lives, onResume, onRestart }) => {
+const PauseScreen = ({ score, lives, onResume, onRestart, onHome }) => {
   return (
     <View style={styles.screen}>
       <View style={styles.container}>
@@ -22,16 +22,28 @@ const PauseScreen = ({ score, lives, onResume, onRestart }) => {
             </View>
           </View>
           <View style={styles.btnContainer}>
-            <Pressable style={styles.resumeBtn} onPress={onResume}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.resumeBtn,
+                pressed && styles.pressed,
+              ]}
+              onPress={onResume}
+            >
               <Play size={16} color={"#0A0E1F"} fill={"#0A0E1F"} />
               <Text style={styles.resumeText}>Resume</Text>
             </Pressable>
-            <Pressable style={styles.restartBtn} onPress={onRestart}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.restartBtn,
+                pressed && styles.pressed,
+              ]}
+              onPress={onRestart}
+            >
               <RotateCcw size={14} color={"#f4f6ff"} />
               <Text style={styles.restartText}>Restart</Text>
             </Pressable>
           </View>
-          <Pressable style={styles.quitContainer}>
+          <Pressable style={styles.quitContainer} onPress={onHome}>
             <Text style={styles.quitText}>Quit to home</Text>
           </Pressable>
         </View>
@@ -107,6 +119,9 @@ const styles = StyleSheet.create({
     color: "#f4f6ff",
     marginTop: 2,
   },
+  pressed: {
+    opacity: 0.8,
+  },
   btnContainer: {
     width: "100%",
     gap: 12,
@@ -162,7 +177,7 @@ const styles = StyleSheet.create({
   orb2: {
     position: "absolute",
     left: "12%",
-    top: "25%",
+    top: "20%",
     width: 44,
     height: 44,
     borderRadius: 100,

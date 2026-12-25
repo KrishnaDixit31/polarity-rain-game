@@ -54,12 +54,18 @@ const GameOverScreen = ({ score, lives, onPlayAgain, onHome }) => {
       </View>
 
       <View style={styles.buttons}>
-        <Pressable style={styles.playBtn} onPress={onPlayAgain}>
+        <Pressable
+          style={({ pressed }) => [styles.playBtn, pressed && styles.pressed]}
+          onPress={onPlayAgain}
+        >
           <RotateCcw size={18} color="#0A0E1F" />
           <Text style={styles.playText}>Play again</Text>
         </Pressable>
 
-        <Pressable style={styles.homeBtn} onPress={onHome}>
+        <Pressable
+          style={({ pressed }) => [styles.homeBtn, pressed && styles.pressed]}
+          onPress={onHome}
+        >
           <House size={18} color="#F4F6FF" />
           <Text style={styles.homeText}>Home</Text>
         </Pressable>
@@ -156,6 +162,9 @@ const styles = StyleSheet.create({
   },
   buttons: {
     gap: 12,
+  },
+  pressed: {
+    opacity: 0.8,
   },
   playBtn: {
     backgroundColor: "#F4F6FF",

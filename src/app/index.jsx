@@ -1,383 +1,257 @@
+import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { Heart, Pause, Play } from "lucide-react-native";
-import { useCallback, useEffect, useState } from "react";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
-import {
-  Gesture,
-  GestureDetector,
-  GestureHandlerRootView,
-} from "react-native-gesture-handler";
-import Animated, {
-  clamp,
-  interpolateColor,
-  useAnimatedStyle,
-  useDerivedValue,
-  useFrameCallback,
-  useSharedValue,
-  withDecay,
-} from "react-native-reanimated";
+import { Play, Trophy, Volume2, VolumeX } from "lucide-react-native";
+import { useCallback, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { scheduleOnRN } from "react-native-worklets";
-import DottedBackground from "../components/DottedBackground";
-import GameOverScreen from "../components/gameOverScreen";
-import Obs from "../components/obs";
-import PauseScreen from "../components/PauseScreen";
-import {
-  BG,
-  GRAVITY,
-  ORB_DELAYS,
-  ORB_SIZE,
-  PLAYER_BOTTOM,
-  PLAYER_SIZE,
-  SIDE_PADDING,
-} from "../constants/constants";
+import BackgroundMusic from "../components/BackgroundMusic";
+import OrbBadge from "../components/OrbBadge";
+import { colors } from "../constants/theme";
+import { useSettings } from "../hooks/useSettings";
+import { getBest } from "../libs/storage";
 
-const PLAYER_R = PLAYER_SIZE / 2;
-const ORB_R = ORB_SIZE / 2;
+const BGObs = [
+  { left: 44, top: 100, size: 26, color: colors.red, opacity: 0.35 },
+  { left: 300, top: 140, size: 20, color: colors.blue, opacity: 0.35 },
+  { left: 330, top: 400, size: 30, color: colors.red, opacity: 0.25 },
+  { left: 28, top: 450, size: 22, color: colors.blue, opacity: 0.3 },
+];
 
-// Initial orbs array create karne ka function
-const createOrbs = (width) => {
-  return ORB_DELAYS.map((delay) => ({
-    x: Math.random() * (width - ORB_SIZE),
-    y: -ORB_SIZE,
-    vy: 0,
-    wait: delay / 1000,
-    type: Math.round(Math.random()),
-  }));
-};
+export default function Home() {
+  const router = useRouter();
+  const [best, setBest] = useState(0);
+  const { settings, loaded, toggle } = useSettings();
 
-const checkCollision = (x1, y1, r1, x2, y2, r2) => {
-  "worklet";
-
-  const dx = x1 - x2;
-  const dy = y1 - y2;
-
-  const distance = Math.sqrt(dx * dx + dy * dy);
-
-  return distance <= r1 + r2;
-};
-
-const Game = () => {
-  const { width } = useWindowDimensions();
-  const maxOffset = width / 2 - PLAYER_R - SIDE_PADDING;
-  const offset = useSharedValue(0);
-  const containerHeight = useSharedValue(0);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [score, setScore] = useState(0);
-  const orbs = useSharedValue(createOrbs(width));
-  const isBlue = useSharedValue(1);
-  const [currState, SetCurrState] = useState(1);
-  const [gameOver, setGameOver] = useState(false);
-  const [lives, setLives] = useState(3);
-
-  const playerX = useDerivedValue(() => width / 2 + offset.value);
-  const playerY = useDerivedValue(
-    () => containerHeight.value - PLAYER_BOTTOM - PLAYER_R,
+  useFocusEffect(
+    useCallback(() => {
+      getBest().then(setBest);
+    }, []),
   );
 
-  const addScore = useCallback((n) => {
-    setScore((prev) => prev + n);
-  }, []);
-
-  const updateLives = useCallback(() => {
-    setLives((prev) => {
-      const nextLives = prev - 1;
-
-      if (nextLives <= 0) {
-        setGameOver(true);
-        setIsPlaying(false);
-        return 0;
-      }
-
-      return nextLives;
-    });
-  }, []);
-
-  const gameLoop = useFrameCallback((frame) => {
-    const dt = Math.min((frame.timeSincePreviousFrame ?? 0) / 1000, 0.032);
-
-    const px = playerX.value;
-    const py = playerY.value;
-
-    let hits = 0;
-
-    // Current array ki copy
-    const updatedOrbs = orbs.value.map((orb) => ({
-      ...orb,
-    }));
-
-    // Saare orbs update karna
-    for (let i = 0; i < updatedOrbs.length; i++) {
-      const orb = updatedOrbs[i];
-
-      // Delay complete hone tak wait
-      if (orb.wait > 0) {
-        orb.wait = Math.max(0, orb.wait - dt);
-        continue;
-      }
-
-      // Gravity aur movement
-      orb.vy += GRAVITY * dt;
-      orb.y += orb.vy * dt;
-
-      // Orb center
-      const orbX = orb.x + ORB_R;
-      const orbY = orb.y + ORB_R;
-
-      // Collision check
-      const hit = checkCollision(px, py, PLAYER_R, orbX, orbY, ORB_R);
-
-      // Collision ya screen se bahar
-      if (hit || orb.y > containerHeight.value) {
-        if (hit) {
-          if (isBlue.value === orb.type) {
-            scheduleOnRN(updateLives);
-          } else {
-            hits++;
-          }
-        }
-
-        orb.x = Math.random() * (width - ORB_SIZE);
-        orb.y = -ORB_SIZE;
-        orb.vy = 0;
-      }
-    }
-
-    // Updated array ko shared value mein assign karo
-    orbs.value = updatedOrbs;
-
-    // React score update
-    if (hits > 0) {
-      scheduleOnRN(addScore, hits);
-    }
-  }, false);
-
-  // Start / Pause
-  useEffect(() => {
-    gameLoop.setActive(isPlaying);
-  }, [isPlaying, gameLoop]);
-
-  // Restart
-  const restartGame = () => {
-    setGameOver(false);
-    setScore(0);
-    setLives(3);
-
-    offset.value = 0;
-
-    orbs.value = createOrbs(width);
-
-    setIsPlaying(true);
-  };
-
-  const toggleGameState = () => {
-    if (!gameOver) {
-      setIsPlaying((prev) => !prev);
-    }
-  };
-
-  const toggleCurrState = useCallback(() => {
-    SetCurrState((prev) => (prev === 1 ? 0 : 1));
-  }, []);
-
-  const tap = Gesture.Tap().onEnd(() => {
-    isBlue.value = isBlue.value === 1 ? 0 : 1;
-    scheduleOnRN(toggleCurrState);
-  });
-
-  const pan = Gesture.Pan()
-    .onChange((event) => {
-      offset.value = clamp(offset.value + event.changeX, -maxOffset, maxOffset);
-    })
-    .onFinalize((event) => {
-      offset.value = withDecay({
-        velocity: event.velocityX,
-        rubberBandEffect: false,
-        clamp: [-maxOffset, maxOffset],
-      });
-    });
-
-  const playerGesture = Gesture.Race(pan, tap);
-
-  const animatedStyle = useAnimatedStyle(() => {
-    const shadowColor = interpolateColor(
-      isBlue.value,
-      [0, 1],
-      ["rgba(255, 84, 104, 0.25)", "rgba(76, 155, 255, 0.25)"],
-    );
-
-    return {
-      backgroundColor: interpolateColor(
-        isBlue.value,
-        [0, 1],
-        ["#ff5468", "#4c9bff"],
-      ),
-      boxShadow: `0px 0px 4px 5px ${shadowColor}`,
-      transform: [{ translateX: offset.value }],
-    };
-  });
+  const SoundIcon = settings?.music ? Volume2 : VolumeX;
 
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar style="light" />
-      <GestureHandlerRootView style={styles.container}>
-        <View style={styles.container}>
-          <DottedBackground />
-          <View style={styles.row}>
-            <View style={styles.scoreContainer}>
-              <Text style={styles.heading}>Score</Text>
-              <Text style={styles.scoreCount}>{score}</Text>
-            </View>
-            <View style={styles.livesContainer}>
-              {Array.from({ length: 3 }).map((_, index) => (
-                <Heart
-                  key={index}
-                  size={24}
-                  color={index < lives ? "#ff5468" : "#555"}
-                  fill={index < lives ? "#ff5468" : "transparent"}
-                />
-              ))}
-            </View>
-            <Pressable
-              onPress={toggleGameState}
-              style={styles.btn}
-              hitSlop={16}
-            >
-              {isPlaying === true ? (
-                <Pause size={24} color="#f4f6ff" />
-              ) : (
-                <Play size={24} color="#f4f6ff" />
-              )}
-            </Pressable>
-          </View>
+      <BackgroundMusic enabled={settings.music} settingsLoaded={loaded} />
+
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        {BGObs.map((d, i) => (
           <View
-            style={styles.field}
-            onLayout={(e) => {
-              containerHeight.value = e.nativeEvent.layout.height;
+            key={i}
+            style={{
+              position: "absolute",
+              left: d.left,
+              top: d.top,
+              width: d.size,
+              height: d.size,
+              borderRadius: d.size / 2,
+              backgroundColor: d.color,
+              opacity: d.opacity,
             }}
-          >
-            {ORB_DELAYS.map((_, index) => (
-              <Obs key={index} orbs={orbs} index={index} />
-            ))}
+          />
+        ))}
+      </View>
 
-            <View style={styles.path} />
-
-            <GestureDetector gesture={playerGesture}>
-              <Animated.View style={[styles.ball, animatedStyle]}>
-                <Text style={styles.text}>{currState === 1 ? "-" : "+"}</Text>
-              </Animated.View>
-            </GestureDetector>
-          </View>
-          {gameOver && (
-            <GameOverScreen
-              score={score}
-              lives={lives}
-              onPlayAgain={restartGame}
-              onHome={() => {
-                // Home navigation baad mein connect karenge.
-              }}
-            />
-          )}
-          {isPlaying === false && !gameOver && (
-            <PauseScreen
-              score={score}
-              lives={lives}
-              onResume={() => setIsPlaying(true)}
-              onRestart={restartGame}
-            />
-          )}
+      <View style={styles.topBar}>
+        <View
+          style={styles.chip}
+          accessible
+          accessibilityLabel={`Best score ${best}`}
+        >
+          <Trophy size={18} color={colors.text} />
+          <Text style={styles.chipLabel}>Best</Text>
+          <Text style={styles.chipValue}>{best}</Text>
         </View>
-      </GestureHandlerRootView>
+
+        <Pressable
+          onPress={() => toggle("music")}
+          accessibilityRole="button"
+          accessibilityLabel={settings.music ? "Music on" : "Music off"}
+          style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
+        >
+          <SoundIcon size={20} color={colors.text} />
+        </Pressable>
+      </View>
+
+      <View style={styles.hero}>
+        <View style={styles.orbPair}>
+          <OrbBadge sign="plus" size={56} />
+          <View style={styles.dots}>
+            <View style={[styles.dot, { opacity: 0.4 }]} />
+            <View style={[styles.dot, { opacity: 0.7 }]} />
+            <View style={styles.dot} />
+          </View>
+          <OrbBadge sign="minus" size={56} />
+        </View>
+
+        <Text style={styles.title} accessibilityRole="header">
+          <Text style={{ color: colors.red }}>Polarity{"\n"}</Text>
+          <Text style={{ color: colors.blue }}>Rain</Text>
+        </Text>
+
+        <Text style={styles.tagline}>
+          Opposites attract.{"\n"}Catch the right colour.
+        </Text>
+      </View>
+
+      <View style={styles.actions}>
+        <Pressable
+          onPress={() => router.push("/game")}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.play, pressed && styles.pressed]}
+        >
+          <Play size={22} color={colors.ink} fill={colors.ink} />
+          <Text style={styles.playText}>Play</Text>
+        </Pressable>
+
+        <View style={styles.row}>
+          <Pressable
+            onPress={() => router.push("/guide")}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.secondary,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.secondaryText}>How to play</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => router.push("/settings")}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.secondary,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.secondaryText}>Settings</Text>
+          </Pressable>
+        </View>
+      </View>
     </SafeAreaView>
   );
-};
-
-export default Game;
+}
 
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: BG,
+    backgroundColor: colors.bg,
+    paddingHorizontal: 20,
   },
-  container: {
-    flex: 1,
-    backgroundColor: BG,
+  pressed: {
+    opacity: 0.85,
   },
-  row: {
-    marginTop: 12,
-    marginBottom: 12,
+  topBar: {
+    marginTop: 8,
     flexDirection: "row",
-    gap: 24,
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 12,
   },
-  scoreContainer: {
-    alignItems: "center",
-  },
-  heading: {
-    fontSize: 18,
-    fontWeight: "600",
-    color: "#A3ADCC",
-    textTransform: "uppercase",
-  },
-  scoreCount: {
-    fontSize: 44,
-    fontWeight: "700",
-    color: "#f4f6ff",
-  },
-  livesContainer: {
+  chip: {
+    height: 44,
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
     gap: 8,
   },
-  btn: {
-    alignSelf: "flex-start",
-    backgroundColor: "#141A33",
+  chipLabel: {
+    color: colors.muted,
+    fontSize: 14,
+  },
+  chipValue: {
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  iconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: "#2A3358",
-    padding: 8,
-    borderRadius: 1000,
-  },
-  field: {
-    flex: 1,
-    overflow: "hidden",
-  },
-  path: {
-    height: 4,
-    width: "70%",
-    position: "absolute",
-    bottom: 0,
-    alignSelf: "center",
-    marginBottom: PLAYER_BOTTOM - 2 + PLAYER_R,
-    backgroundColor: "rgba(105, 105, 105, 0.49)",
-    borderRadius: 10,
-  },
-  ball: {
-    position: "absolute",
-    left: "50%",
-    bottom: 0,
-    marginLeft: -PLAYER_R,
-    marginBottom: PLAYER_BOTTOM,
-    width: PLAYER_SIZE,
-    height: PLAYER_SIZE,
-    borderRadius: PLAYER_R,
-    justifyContent: "center",
+    borderColor: colors.line,
     alignItems: "center",
+    justifyContent: "center",
   },
-  text: {
-    position: "absolute",
-    width: PLAYER_SIZE,
+  hero: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 22,
+  },
+  orbPair: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 20,
+    paddingHorizontal: 26,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    borderColor: colors.line,
+  },
+  dots: {
+    flexDirection: "row",
+    gap: 6,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.text,
+  },
+  title: {
+    fontSize: 54,
+    lineHeight: 58,
+    fontWeight: "800",
+    letterSpacing: -1,
     textAlign: "center",
-    fontSize: 38,
-    marginTop: -4,
-    color: "#000",
+  },
+  tagline: {
+    color: colors.muted,
+    fontSize: 16,
+    lineHeight: 22,
+    textAlign: "center",
+  },
+  actions: {
+    gap: 12,
+    paddingBottom: 20,
+  },
+  play: {
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: colors.text,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+  },
+  playText: {
+    color: colors.ink,
+    fontSize: 18,
+    fontWeight: "600",
+  },
+  row: {
+    flexDirection: "row",
+    gap: 12,
+  },
+  secondary: {
+    flex: 1,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  secondaryText: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: "500",
   },
 });
